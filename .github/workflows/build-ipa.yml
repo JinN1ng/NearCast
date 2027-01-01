@@ -1,0 +1,77 @@
+name: Build NearCast IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned Release app
+        run: |
+          xcodebuild \
+            -project NearCast.xcodeproj \
+            -scheme NearCast \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/NearCast.app"
+          EXT_PATH="${APP_PATH}/PlugIns/NearCastBroadcast.appex"
+
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: NearCast.app not found at $APP_PATH"
+            exit 1
+          fi
+          if [ ! -d "$EXT_PATH" ]; then
+            echo "Error: NearCastBroadcast.appex not found inside PlugIns!"
+            ls -la "$APP_PATH"
+            exit 1
+          fi
+
+          rm -rf Payload NearCast.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -9 NearCast.ipa Payload
+          ls -lh NearCast.ipa
+
+      - name: Upload NearCast.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NearCast-unsigned-ipa
+          path: NearCast.ipa
+          retention-days: 30
